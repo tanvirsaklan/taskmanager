@@ -1,0 +1,485 @@
+diff -ruN a/app/assets/style.css b/app/assets/style.css
+--- a/app/assets/style.css	2026-11-27 16:55:17.982225255 +0600
++++ b/app/assets/style.css	2026-11-27 16:55:17.984095050 +0600
+@@ -141,3 +141,24 @@
+ .heatmap .l2 { background: var(--h2); } .heatmap .l3 { background: var(--h3); color: var(--h3-ink); }
+ .heatmap .cell.on { outline: 2px solid var(--ink); }
+ .category { margin-top: 12px; }
++
++.picker-button { width: 100%; min-height: 44px; padding: 10px 12px; text-align: left; background: var(--surface);
++  border: 1px solid var(--border); border-radius: 10px; }
++.picker-button.choice { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
++.popup { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
++  padding: 16px; background: rgba(0, 0, 0, 0.55); font-size: 1rem; }
++.panel { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; max-height: 100%;
++  overflow-y: auto; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
++.panel > * { flex: none; }
++.panel .row { gap: 4px; }
++.panel .row .button { padding: 8px 0; min-width: 40px; }
++.picks { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
++.picks.six { grid-template-columns: repeat(6, 1fr); }
++.picks .heading { text-align: center; font-size: 0.75rem; color: var(--muted); }
++.picks button { min-width: 0; min-height: 40px; padding: 0; background: none; border: 1px solid transparent; border-radius: 8px; }
++.picks button.today { border-color: var(--accent); }
++.picks button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
++.clock { text-align: center; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
++.options { display: flex; flex-direction: column; gap: 2px; max-height: 55vh; overflow-y: auto; }
++.options button { flex: none; min-height: 44px; padding: 8px 12px; text-align: left; background: none; border: 0; border-radius: 8px; }
++.options button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+diff -ruN a/app/src/ui/editor.rs b/app/src/ui/editor.rs
+--- a/app/src/ui/editor.rs	2026-11-27 16:55:17.959059987 +0600
++++ b/app/src/ui/editor.rs	2026-11-27 16:55:17.960430719 +0600
+@@ -4,6 +4,7 @@
+ use taskcore::{DateTime, Priority, Repeat, TaskDraft};
+ 
+ use super::components::Segmented;
++use super::pickers::{DateField, TimeField};
+ use crate::state::State;
+ 
+ /// Raw field values, exactly as typed.
+@@ -99,6 +100,8 @@
+     let mut confirm_delete = use_signal(|| false);
+     let f = form.read().clone();
+     let categories = state.data.read().categories();
++    let deadline_label =
++        if f.repeat == Repeat::Never { "Deadline date" } else { "First deadline" }.to_owned();
+ 
+     let close = move || {
+         let mut editor = state.editor;
+@@ -144,25 +147,21 @@
+                 }
+             }
+             div { class: "pair",
+-                label { if f.repeat == Repeat::Never { "Deadline date" } else { "First deadline" }
+-                    input {
+-                        r#type: "date",
+-                        value: "{f.date}",
+-                        oninput: move |e| {
+-                            let time = form.peek().time.clone();
+-                            form.write().set_deadline(e.value(), time);
+-                        },
+-                    }
+-                }
+-                label { "Time"
+-                    input {
+-                        r#type: "time",
+-                        value: "{f.time}",
+-                        oninput: move |e| {
+-                            let date = form.peek().date.clone();
+-                            form.write().set_deadline(date, e.value());
+-                        },
+-                    }
++                DateField {
++                    label: deadline_label,
++                    value: f.date.clone(),
++                    on_change: move |date: String| {
++                        let time = form.peek().time.clone();
++                        form.write().set_deadline(date, time);
++                    },
++                }
++                TimeField {
++                    label: "Time",
++                    value: f.time.clone(),
++                    on_change: move |time: String| {
++                        let date = form.peek().date.clone();
++                        form.write().set_deadline(date, time);
++                    },
+                 }
+             }
+             div { class: "field", span { "Repeat" }
+@@ -185,19 +184,15 @@
+             }
+             if f.remind {
+                 div { class: "pair",
+-                    label { "Reminder date"
+-                        input {
+-                            r#type: "date",
+-                            value: "{f.remind_date}",
+-                            oninput: move |e| form.write().remind_date = e.value(),
+-                        }
++                    DateField {
++                        label: "Reminder date",
++                        value: f.remind_date.clone(),
++                        on_change: move |date: String| form.write().remind_date = date,
+                     }
+-                    label { "Time"
+-                        input {
+-                            r#type: "time",
+-                            value: "{f.remind_time}",
+-                            oninput: move |e| form.write().remind_time = e.value(),
+-                        }
++                    TimeField {
++                        label: "Time",
++                        value: f.remind_time.clone(),
++                        on_change: move |time: String| form.write().remind_time = time,
+                     }
+                 }
+                 div { class: "chips",
+diff -ruN a/app/src/ui/mod.rs b/app/src/ui/mod.rs
+--- a/app/src/ui/mod.rs	2026-11-27 16:55:17.951279641 +0600
++++ b/app/src/ui/mod.rs	2026-11-27 16:55:17.953216897 +0600
+@@ -5,6 +5,7 @@
+ mod editor;
+ mod insights;
+ mod onboarding;
++mod pickers;
+ mod restore;
+ mod settings;
+ mod tasks;
+diff -ruN a/app/src/ui/pickers.rs b/app/src/ui/pickers.rs
+--- a/app/src/ui/pickers.rs	1970-01-01 06:00:00.000000000 +0600
++++ b/app/src/ui/pickers.rs	2026-11-27 16:55:17.974856624 +0600
+@@ -0,0 +1,218 @@
++//! Date, time and list pickers drawn inside the app. The popups Android opens
++//! for date and time inputs and drop-down lists lock up the app, so none of
++//! those elements are used.
++
++use dioxus::prelude::*;
++use taskcore::date::days_in_month;
++use taskcore::{Date, DateTime};
++
++use crate::state::State;
++
++const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
++
++#[component]
++fn Popup(title: String, children: Element) -> Element {
++    rsx! {
++        div { class: "popup", role: "dialog",
++            div { class: "panel",
++                strong { "{title}" }
++                {children}
++            }
++        }
++    }
++}
++
++/// `value` and the reported change are "YYYY-MM-DD".
++#[component]
++pub fn DateField(label: String, value: String, on_change: EventHandler<String>) -> Element {
++    let state = use_context::<State>();
++    let today = state.now.read().date;
++    let week_start = state.data.read().settings.week_start;
++    let parsed = Date::parse(&value);
++    let chosen = parsed.unwrap_or(today);
++    let mut open = use_signal(|| false);
++    // Any day of the month on screen.
++    let mut month = use_signal(|| chosen);
++    let shown = month();
++
++    let first = Date::new(shown.year(), shown.month(), 1).unwrap_or(shown);
++    let blanks = (first.weekday() + 7 - week_start % 7) % 7;
++    let headings: Vec<&str> =
++        (0..7u8).map(|i| WEEKDAYS[usize::from((week_start % 7 + i) % 7)]).collect();
++    let days: Vec<(Date, &str)> = (0..days_in_month(shown.year(), shown.month()))
++        .map(|i| {
++            let day = first.add_days(i64::from(i));
++            let class = if Some(day) == parsed {
++                "on"
++            } else if day == today {
++                "today"
++            } else {
++                ""
++            };
++            (day, class)
++        })
++        .collect();
++    let text =
++        parsed.map_or_else(|| "Choose date".to_owned(), |d| format!("{} {}", d.short(), d.year()));
++    let mut step = move |months: i64| {
++        let next = month.peek().add_months(months);
++        if let Some(next) = next {
++            month.set(next);
++        }
++    };
++
++    rsx! {
++        div { class: "field",
++            span { "{label}" }
++            button {
++                class: "picker-button",
++                onclick: move |_| {
++                    month.set(chosen);
++                    open.set(true);
++                },
++                "{text}"
++            }
++            if open() {
++                Popup { title: label.clone(),
++                    div { class: "row",
++                        button { class: "button", aria_label: "Previous year", onclick: move |_| step(-12), "«" }
++                        button { class: "button", aria_label: "Previous month", onclick: move |_| step(-1), "‹" }
++                        strong { "{shown.month_name()} {shown.year()}" }
++                        button { class: "button", aria_label: "Next month", onclick: move |_| step(1), "›" }
++                        button { class: "button", aria_label: "Next year", onclick: move |_| step(12), "»" }
++                    }
++                    div { class: "picks",
++                        for heading in headings {
++                            span { key: "{heading}", class: "heading", "{heading}" }
++                        }
++                        for n in 0..blanks {
++                            span { key: "blank{n}" }
++                        }
++                        for (day, class) in days {
++                            button {
++                                key: "{day}",
++                                class: "{class}",
++                                onclick: move |_| {
++                                    open.set(false);
++                                    on_change.call(day.to_string());
++                                },
++                                "{day.day()}"
++                            }
++                        }
++                    }
++                    button { class: "button", onclick: move |_| open.set(false), "Cancel" }
++                }
++            }
++        }
++    }
++}
++
++/// `value` and the reported change are 24-hour "HH:MM".
++#[component]
++pub fn TimeField(label: String, value: String, on_change: EventHandler<String>) -> Element {
++    let current = DateTime::parse("2000-01-01", &value).map_or((9, 0), |t| (t.hour(), t.minute()));
++    let mut open = use_signal(|| false);
++    let mut picked = use_signal(|| current);
++    let (hour, minute) = picked();
++    let mut nudge = move |by: u8| {
++        let next = (picked.peek().1 + by) % 60;
++        picked.write().1 = next;
++    };
++
++    rsx! {
++        div { class: "field",
++            span { "{label}" }
++            button {
++                class: "picker-button",
++                onclick: move |_| {
++                    picked.set(current);
++                    open.set(true);
++                },
++                "{value}"
++            }
++            if open() {
++                Popup { title: label.clone(),
++                    div { class: "clock", "{hour:02}:{minute:02}" }
++                    span { class: "muted", "Hour" }
++                    div { class: "picks six",
++                        for h in 0..24u8 {
++                            button {
++                                key: "{h}",
++                                class: if h == hour { "on" } else { "" },
++                                onclick: move |_| picked.write().0 = h,
++                                "{h:02}"
++                            }
++                        }
++                    }
++                    span { class: "muted", "Minute" }
++                    div { class: "picks six",
++                        for step in 0..12u8 {
++                            button {
++                                key: "{step}",
++                                class: if step * 5 == minute { "on" } else { "" },
++                                onclick: move |_| picked.write().1 = step * 5,
++                                "{step * 5:02}"
++                            }
++                        }
++                    }
++                    div { class: "pair",
++                        button { class: "button", onclick: move |_| nudge(59), "− 1 min" }
++                        button { class: "button", onclick: move |_| nudge(1), "+ 1 min" }
++                    }
++                    div { class: "pair",
++                        button { class: "button", onclick: move |_| open.set(false), "Cancel" }
++                        button {
++                            class: "button primary",
++                            onclick: move |_| {
++                                let (hour, minute) = *picked.peek();
++                                open.set(false);
++                                on_change.call(format!("{hour:02}:{minute:02}"));
++                            },
++                            "Set time"
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
++/// Picks one entry from a list.
++#[component]
++pub fn Choice(
++    label: String,
++    options: Vec<String>,
++    selected: usize,
++    on_select: EventHandler<usize>,
++) -> Element {
++    let mut open = use_signal(|| false);
++    let current = options.get(selected).cloned().unwrap_or_default();
++
++    rsx! {
++        button {
++            class: "picker-button choice",
++            aria_label: "{label}: {current}",
++            onclick: move |_| open.set(true),
++            span { "{current}" }
++            span { "▾" }
++        }
++        if open() {
++            Popup { title: label.clone(),
++                div { class: "options",
++                    for (index, name) in options.into_iter().enumerate() {
++                        button {
++                            key: "{index}",
++                            class: if index == selected { "on" } else { "" },
++                            onclick: move |_| {
++                                open.set(false);
++                                on_select.call(index);
++                            },
++                            "{name}"
++                        }
++                    }
++                }
++                button { class: "button", onclick: move |_| open.set(false), "Cancel" }
++            }
++        }
++    }
++}
+diff -ruN a/app/src/ui/tasks.rs b/app/src/ui/tasks.rs
+--- a/app/src/ui/tasks.rs	2026-11-27 16:55:17.966033431 +0600
++++ b/app/src/ui/tasks.rs	2026-11-27 16:55:17.967560829 +0600
+@@ -5,10 +5,31 @@
+ use taskcore::{Priority, Repeat, Status};
+ 
+ use super::components::TaskCard;
++use super::pickers::Choice;
+ use crate::state::State;
+ 
+ const PAGE: usize = 40;
+ 
++const SORTS: [(Sort, &str); 4] = [
++    (Sort::Deadline, "Sort: deadline"),
++    (Sort::Priority, "Sort: priority"),
++    (Sort::Title, "Sort: title"),
++    (Sort::Newest, "Sort: newest"),
++];
++
++// Filter lists start with "Any ...", so entry `i` stands for `all[i - 1]`.
++fn with_any<'a>(any: &'a str, names: impl Iterator<Item = &'a str>) -> Vec<String> {
++    std::iter::once(any).chain(names).map(str::to_owned).collect()
++}
++
++fn position<T: Copy + PartialEq>(all: &[T], value: Option<T>) -> usize {
++    value.and_then(|v| all.iter().position(|x| *x == v)).map_or(0, |i| i + 1)
++}
++
++fn pick<T: Copy>(all: &[T], index: usize) -> Option<T> {
++    index.checked_sub(1).and_then(|i| all.get(i).copied())
++}
++
+ #[component]
+ pub fn Tasks() -> Element {
+     let state = use_context::<State>();
+@@ -34,68 +55,44 @@
+             oninput: move |e| filter.write().search = e.value(),
+         }
+         div { class: "filters",
+-            select {
+-                aria_label: "Status",
+-                onchange: move |e| {
+-                    filter.write().status = e.value().parse().ok().and_then(Status::from_tag);
+-                },
+-                option { value: "", selected: current.status.is_none(), "Any status" }
+-                for s in Status::ALL.iter().copied() {
+-                    option { value: "{s.tag()}", selected: current.status == Some(s), "{s.label()}" }
+-                }
++            Choice {
++                label: "Status",
++                options: with_any("Any status", Status::ALL.iter().map(|s| s.label())),
++                selected: position(Status::ALL, current.status),
++                on_select: move |i: usize| filter.write().status = pick(Status::ALL, i),
+             }
+-            select {
+-                aria_label: "Repeat",
+-                onchange: move |e| {
+-                    filter.write().repeat = e.value().parse().ok().and_then(Repeat::from_tag);
+-                },
+-                option { value: "", selected: current.repeat.is_none(), "Any repeat" }
+-                for r in Repeat::ALL.iter().copied() {
+-                    option { value: "{r.tag()}", selected: current.repeat == Some(r), "{r.label()}" }
+-                }
++            Choice {
++                label: "Repeat",
++                options: with_any("Any repeat", Repeat::ALL.iter().map(|r| r.label())),
++                selected: position(Repeat::ALL, current.repeat),
++                on_select: move |i: usize| filter.write().repeat = pick(Repeat::ALL, i),
+             }
+-            select {
+-                aria_label: "Priority",
+-                onchange: move |e| {
+-                    filter.write().priority = e.value().parse().ok().and_then(Priority::from_tag);
+-                },
+-                option { value: "", selected: current.priority.is_none(), "Any priority" }
+-                for p in Priority::ALL.iter().copied() {
+-                    option { value: "{p.tag()}", selected: current.priority == Some(p), "{p.label()}" }
+-                }
++            Choice {
++                label: "Priority",
++                options: with_any("Any priority", Priority::ALL.iter().map(|p| p.label())),
++                selected: position(Priority::ALL, current.priority),
++                on_select: move |i: usize| filter.write().priority = pick(Priority::ALL, i),
+             }
+             if !categories.is_empty() {
+-                select {
+-                    aria_label: "Category",
+-                    onchange: move |e| {
+-                        let value = e.value();
+-                        filter.write().category = (!value.is_empty()).then_some(value);
++                Choice {
++                    label: "Category",
++                    options: with_any("Any category", categories.iter().map(String::as_str)),
++                    selected: current
++                        .category
++                        .as_ref()
++                        .and_then(|c| categories.iter().position(|x| x == c))
++                        .map_or(0, |i| i + 1),
++                    on_select: move |i: usize| {
++                        let names = state.data.peek().categories();
++                        filter.write().category = i.checked_sub(1).and_then(|n| names.get(n).cloned());
+                     },
+-                    option { value: "", selected: current.category.is_none(), "Any category" }
+-                    for c in categories {
+-                        option {
+-                            key: "{c}",
+-                            value: "{c}",
+-                            selected: current.category.as_ref() == Some(&c),
+-                            "{c}"
+-                        }
+-                    }
+                 }
+             }
+-            select {
+-                aria_label: "Sort by",
+-                onchange: move |e| {
+-                    sort.set(match e.value().as_str() {
+-                        "priority" => Sort::Priority,
+-                        "title" => Sort::Title,
+-                        "newest" => Sort::Newest,
+-                        _ => Sort::Deadline,
+-                    });
+-                },
+-                option { value: "deadline", selected: sort() == Sort::Deadline, "Sort: deadline" }
+-                option { value: "priority", selected: sort() == Sort::Priority, "Sort: priority" }
+-                option { value: "title", selected: sort() == Sort::Title, "Sort: title" }
+-                option { value: "newest", selected: sort() == Sort::Newest, "Sort: newest" }
++            Choice {
++                label: "Sort by",
++                options: SORTS.iter().map(|s| s.1.to_owned()).collect::<Vec<_>>(),
++                selected: SORTS.iter().position(|s| s.0 == sort()).unwrap_or(0),
++                on_select: move |i: usize| sort.set(SORTS[i].0),
+             }
+             label { class: "check",
+                 input {

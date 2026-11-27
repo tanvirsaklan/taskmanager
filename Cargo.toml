@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["core", "crypto", "app"]
+# `cargo test` at the root checks the portable crates without any mobile SDK.
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+# Argon2 is unusably slow without optimisation, so optimise it in debug builds too.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

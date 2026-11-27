@@ -1,0 +1,8 @@
+target/
+.dioxus/
+dist/
+*.jks
+*.keystore
+backup-*.zip
+tasks-backup-*.zip
+.DS_Store

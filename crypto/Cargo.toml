@@ -1,0 +1,13 @@
+[package]
+name = "taskcrypto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+taskcore = { path = "../core" }
+# RustCrypto implementations; no cryptography is written by hand.
+argon2 = { version = "0.5.3", features = ["zeroize"] }
+chacha20poly1305 = "0.10.1"
+getrandom = "0.2"
+zeroize = "1.8"

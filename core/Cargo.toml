@@ -1,0 +1,8 @@
+[package]
+name = "taskcore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# Deliberately dependency-free: all app rules live here and are testable anywhere.
+[dependencies]
