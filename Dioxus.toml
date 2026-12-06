@@ -1,0 +1,16 @@
+[application]
+name = "taskmanager"
+android_min_sdk_version = 30
+android_manifest = "android/AndroidManifest.xml"
+
+[bundle]
+identifier = "app.taskmanager.mobile"
+publisher = "Task Manager"
+
+[android]
+min_sdk = 30
+target_sdk = 35
+compile_sdk = 35
+
+[ios]
+deployment_target = "15.0"
