@@ -9,6 +9,10 @@ pub const MAX_NOTES: usize = 4_000;
 pub const MAX_CATEGORY: usize = 40;
 pub const MAX_NAME: usize = 60;
 pub const MAX_RECORDS: usize = 20_000;
+pub const MAX_ENTRIES: usize = 50_000;
+pub const MAX_CATEGORIES: usize = 200;
+/// Largest amount: 999,999,999.99, kept as whole cents.
+pub const MAX_MONEY: i64 = 99_999_999_999;
 
 macro_rules! tagged {
     ($name:ident { $($v:ident = $label:literal),+ }) => {
@@ -194,11 +198,49 @@ impl Default for Settings {
     }
 }
 
-/// Tasks and routines share one id counter, so an id is never used twice.
+/// A category for income, or for expenses. `limit` is the monthly limit in cents for expense
+/// categories (0 means no limit) and is always 0 for income categories.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Category {
+    pub id: u64,
+    pub name: String,
+    pub limit: i64,
+}
+
+/// One income or one expense. `title` is the source name for income and the name for an expense.
+/// `amount` is in cents and always above zero.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub id: u64,
+    pub date: Date,
+    pub title: String,
+    pub category: u64,
+    pub amount: i64,
+    pub note: String,
+}
+
+impl Entry {
+    pub fn blank(date: Date, category: u64) -> Entry {
+        Entry {
+            id: 0,
+            date,
+            title: String::new(),
+            category,
+            amount: 0,
+            note: String::new(),
+        }
+    }
+}
+
+/// Tasks, routines, categories and entries share one id counter, so an id is never used twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppData {
     pub tasks: Vec<Task>,
     pub routines: Vec<Routine>,
+    pub income_cats: Vec<Category>,
+    pub expense_cats: Vec<Category>,
+    pub incomes: Vec<Entry>,
+    pub expenses: Vec<Entry>,
     pub settings: Settings,
     pub next_id: u64,
 }
@@ -208,6 +250,10 @@ impl Default for AppData {
         AppData {
             tasks: Vec::new(),
             routines: Vec::new(),
+            income_cats: Vec::new(),
+            expense_cats: Vec::new(),
+            incomes: Vec::new(),
+            expenses: Vec::new(),
             settings: Settings::default(),
             next_id: 1,
         }
@@ -219,6 +265,10 @@ pub enum TaskError {
     EmptyTitle,
     TooLong,
     BadSchedule,
+    BadAmount,
+    NoCategory,
+    Duplicate,
+    InUse,
     TooMany,
     Missing,
 }
@@ -229,6 +279,10 @@ impl std::fmt::Display for TaskError {
             TaskError::EmptyTitle => "Please enter a title.",
             TaskError::TooLong => "Some text is too long.",
             TaskError::BadSchedule => "Please pick at least one weekday or date.",
+            TaskError::BadAmount => "Enter an amount above 0 (up to 2 decimals).",
+            TaskError::NoCategory => "Choose a category first.",
+            TaskError::Duplicate => "That category name is already used.",
+            TaskError::InUse => "That category has entries. Delete or move them first.",
             TaskError::TooMany => "The limit has been reached.",
             TaskError::Missing => "That item no longer exists.",
         })
@@ -339,5 +393,139 @@ impl AppData {
             r.done.insert(date, now);
         }
         Ok(())
+    }
+
+    fn check_category(c: &Category, list: &[Category], expense: bool) -> Result<(), TaskError> {
+        if c.name.trim().is_empty() {
+            return Err(TaskError::EmptyTitle);
+        }
+        if c.name.chars().count() > MAX_CATEGORY {
+            return Err(TaskError::TooLong);
+        }
+        if !(0..=MAX_MONEY).contains(&c.limit) || (!expense && c.limit != 0) {
+            return Err(TaskError::BadAmount);
+        }
+        let name = c.name.trim().to_lowercase();
+        if list
+            .iter()
+            .any(|o| o.id != c.id && o.name.trim().to_lowercase() == name)
+        {
+            return Err(TaskError::Duplicate);
+        }
+        Ok(())
+    }
+    fn check_entry(e: &Entry, cats: &[Category]) -> Result<(), TaskError> {
+        if e.title.trim().is_empty() {
+            return Err(TaskError::EmptyTitle);
+        }
+        if e.title.chars().count() > MAX_TITLE || e.note.chars().count() > MAX_NOTES {
+            return Err(TaskError::TooLong);
+        }
+        if !(1..=MAX_MONEY).contains(&e.amount) {
+            return Err(TaskError::BadAmount);
+        }
+        if !cats.iter().any(|c| c.id == e.category) {
+            return Err(TaskError::NoCategory);
+        }
+        Ok(())
+    }
+    pub fn cats(&self, expense: bool) -> &Vec<Category> {
+        if expense {
+            &self.expense_cats
+        } else {
+            &self.income_cats
+        }
+    }
+    pub fn entries(&self, expense: bool) -> &Vec<Entry> {
+        if expense {
+            &self.expenses
+        } else {
+            &self.incomes
+        }
+    }
+    pub fn category_name(&self, expense: bool, id: u64) -> String {
+        self.cats(expense)
+            .iter()
+            .find(|c| c.id == id)
+            .map_or_else(|| "?".to_string(), |c| c.name.clone())
+    }
+    pub fn add_category(&mut self, expense: bool, mut c: Category) -> Result<u64, TaskError> {
+        c.name = c.name.trim().to_string();
+        Self::check_category(&c, self.cats(expense), expense)?;
+        if self.cats(expense).len() >= MAX_CATEGORIES {
+            return Err(TaskError::TooMany);
+        }
+        c.id = self.take_id()?;
+        let id = c.id;
+        if expense {
+            self.expense_cats.push(c)
+        } else {
+            self.income_cats.push(c)
+        }
+        Ok(id)
+    }
+    pub fn edit_category(&mut self, expense: bool, mut c: Category) -> Result<(), TaskError> {
+        c.name = c.name.trim().to_string();
+        Self::check_category(&c, self.cats(expense), expense)?;
+        let list = if expense {
+            &mut self.expense_cats
+        } else {
+            &mut self.income_cats
+        };
+        let id = c.id;
+        *list
+            .iter_mut()
+            .find(|o| o.id == id)
+            .ok_or(TaskError::Missing)? = c;
+        Ok(())
+    }
+    /// A category that entries still use cannot be deleted.
+    pub fn delete_category(&mut self, expense: bool, id: u64) -> Result<(), TaskError> {
+        if self.entries(expense).iter().any(|e| e.category == id) {
+            return Err(TaskError::InUse);
+        }
+        if expense {
+            self.expense_cats.retain(|c| c.id != id)
+        } else {
+            self.income_cats.retain(|c| c.id != id)
+        }
+        Ok(())
+    }
+    pub fn add_entry(&mut self, expense: bool, mut e: Entry) -> Result<u64, TaskError> {
+        e.title = e.title.trim().to_string();
+        Self::check_entry(&e, self.cats(expense))?;
+        if self.entries(expense).len() >= MAX_ENTRIES {
+            return Err(TaskError::TooMany);
+        }
+        e.id = self.take_id()?;
+        let id = e.id;
+        if expense {
+            self.expenses.push(e)
+        } else {
+            self.incomes.push(e)
+        }
+        Ok(id)
+    }
+    pub fn edit_entry(&mut self, expense: bool, mut e: Entry) -> Result<(), TaskError> {
+        e.title = e.title.trim().to_string();
+        Self::check_entry(&e, self.cats(expense))?;
+        let list = if expense {
+            &mut self.expenses
+        } else {
+            &mut self.incomes
+        };
+        let id = e.id;
+        *list
+            .iter_mut()
+            .find(|o| o.id == id)
+            .ok_or(TaskError::Missing)? = e;
+        Ok(())
+    }
+    pub fn delete_entry(&mut self, expense: bool, id: u64) {
+        if expense {
+            self.expenses.retain(|e| e.id != id)
+        } else {
+            self.incomes.retain(|e| e.id != id)
+        }
     }
 }

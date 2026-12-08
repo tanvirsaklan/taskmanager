@@ -80,3 +80,13 @@ reinstall, restore; change one byte of a backup and confirm it is rejected; try 
 - A backup is a snapshot.
 - Android cannot deliver an alert while the app is closed or paused. Late alerts appear when it runs again.
 - The INTERNET permission is declared only because the app's own WebView talks to it over localhost.
+
+
+## Finance (income and expenses)
+
+- Finance tab: income and expense entries (name or source, category, amount, note), income categories (name) and expense categories (name and optional max amount per month). Amounts are stored as whole cents and always show two decimals.
+- Limits never block spending. At 80% of a category's monthly limit it turns yellow, at 100% red, with a text label as well as the colour. A notification is sent offline when a category first reaches each level (while the app is running; there is no background service).
+- Insights > Money: income vs expenses, savings, category bars, monthly limit bars, and a table.
+- Finance > "Export last month / last year finance report": builds a PDF on the phone (category tables, charts, all income and expense rows, savings, and an analysis table plus paragraphs). Text outside Latin-1 prints as "?" because the PDF uses the built-in Helvetica font.
+- Navigation uses Material Icons (Apache License 2.0) with accessible labels.
+- Backup file schema is now 4. Older backups (1 to 3) still restore.

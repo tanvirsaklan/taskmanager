@@ -3,8 +3,9 @@ use super::date::{Date, DateTime};
 use super::model::*;
 use std::collections::{BTreeMap, HashSet};
 
-/// Schema 3 has separate tasks and routines. Schemas 1 and 2 are still read and converted.
-const VERSION: u16 = 3;
+/// Schema 3 split tasks and routines; schema 4 added income and expenses.
+/// Schemas 1 to 3 are still read (1 and 2 are converted).
+const VERSION: u16 = 4;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Corrupt;
@@ -144,6 +145,25 @@ pub fn encode(d: &AppData) -> Vec<u8> {
             w.dt(*at);
         }
     }
+    for cats in [&d.income_cats, &d.expense_cats] {
+        w.u32(cats.len() as u32);
+        for c in cats.iter() {
+            w.u64(c.id);
+            w.str(&c.name);
+            w.u64(c.limit as u64);
+        }
+    }
+    for entries in [&d.incomes, &d.expenses] {
+        w.u32(entries.len() as u32);
+        for e in entries.iter() {
+            w.u64(e.id);
+            w.date(e.date);
+            w.str(&e.title);
+            w.u64(e.category);
+            w.u64(e.amount as u64);
+            w.str(&e.note);
+        }
+    }
     w.0
 }
 
@@ -180,10 +200,9 @@ pub fn decode(bytes: &[u8]) -> Result<AppData, Corrupt> {
     }
     let (settings, next_id) = settings(&mut r)?;
     let mut data = AppData {
-        tasks: Vec::new(),
-        routines: Vec::new(),
         settings,
         next_id,
+        ..AppData::default()
     };
     let mut ids = HashSet::new();
     if version < 3 {
@@ -244,11 +263,68 @@ pub fn decode(bytes: &[u8]) -> Result<AppData, Corrupt> {
             x.validate().map_err(|_| Corrupt)?;
             data.routines.push(x);
         }
+        if version >= 4 {
+            finance(&mut r, &mut data, &mut ids)?;
+        }
     }
     if !r.0.is_empty() {
         return Err(Corrupt);
     }
     Ok(data)
+}
+
+fn finance(r: &mut R, data: &mut AppData, ids: &mut HashSet<u64>) -> Result<(), Corrupt> {
+    let next_id = data.next_id;
+    for expense in [false, true] {
+        let count = r.u32()? as usize;
+        if count > MAX_CATEGORIES {
+            return Err(Corrupt);
+        }
+        for _ in 0..count {
+            let c = Category {
+                id: new_id(ids, r.u64()?, next_id)?,
+                name: r.str(MAX_CATEGORY)?,
+                limit: i64::try_from(r.u64()?).map_err(|_| Corrupt)?,
+            };
+            if c.name.trim().is_empty()
+                || !(0..=MAX_MONEY).contains(&c.limit)
+                || (!expense && c.limit != 0)
+            {
+                return Err(Corrupt);
+            }
+            if expense {
+                data.expense_cats.push(c)
+            } else {
+                data.income_cats.push(c)
+            }
+        }
+    }
+    for expense in [false, true] {
+        let count = r.u32()? as usize;
+        if count > MAX_ENTRIES {
+            return Err(Corrupt);
+        }
+        for _ in 0..count {
+            let e = Entry {
+                id: new_id(ids, r.u64()?, next_id)?,
+                date: r.date()?,
+                title: r.str(MAX_TITLE)?,
+                category: r.u64()?,
+                amount: i64::try_from(r.u64()?).map_err(|_| Corrupt)?,
+                note: r.str(MAX_NOTES)?,
+            };
+            let known = data.cats(expense).iter().any(|c| c.id == e.category);
+            if e.title.trim().is_empty() || !(1..=MAX_MONEY).contains(&e.amount) || !known {
+                return Err(Corrupt);
+            }
+            if expense {
+                data.expenses.push(e)
+            } else {
+                data.incomes.push(e)
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Schemas 1 and 2 had one kind of item with a repeat setting. Once and yearly items become tasks;

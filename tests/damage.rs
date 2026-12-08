@@ -18,6 +18,35 @@ fn sample() -> AppData {
         let id = d.add_routine(r).unwrap();
         d.set_routine_done(id, now.date, true, now).unwrap();
     }
+    let income = d
+        .add_category(
+            false,
+            Category {
+                id: 0,
+                name: "Salary".into(),
+                limit: 0,
+            },
+        )
+        .unwrap();
+    let food = d
+        .add_category(
+            true,
+            Category {
+                id: 0,
+                name: "Food ✓".into(),
+                limit: 12_345,
+            },
+        )
+        .unwrap();
+    let mut e = Entry::blank(now.date, income);
+    e.title = "job".into();
+    e.amount = 250_000;
+    e.note = "monthly".into();
+    d.add_entry(false, e).unwrap();
+    let mut e = Entry::blank(now.date, food);
+    e.title = "lunch".into();
+    e.amount = 1_050;
+    d.add_entry(true, e).unwrap();
     d
 }
 

@@ -47,3 +47,17 @@ fn schema_2_splits_into_routines_and_tasks() {
     assert_eq!(t.reminder.unwrap().time_string(), "17:30");
     assert_eq!(codec::decode(&codec::encode(&d)).unwrap(), d);
 }
+
+#[test]
+fn schema_3_without_money_still_loads() {
+    // Schema 3 is schema 4 without the four finance counts at the end.
+    let now = taskmanager::domain::date::DateTime::parse("2026-12-05", "09:30").unwrap();
+    let mut d = AppData::default();
+    let mut t = Task::blank(now, now);
+    t.title = "t".into();
+    d.add_task(t).unwrap();
+    let mut bytes = codec::encode(&d);
+    bytes.truncate(bytes.len() - 16);
+    bytes[0] = 3;
+    assert_eq!(codec::decode(&bytes).unwrap(), d);
+}

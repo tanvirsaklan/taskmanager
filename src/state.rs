@@ -1,5 +1,6 @@
 use crate::domain::{
     date::{Date, DateTime},
+    finance,
     model::*,
     reminders::{self, Alert},
     store,
@@ -21,6 +22,10 @@ pub enum Boot {
 pub enum Edit {
     Task(Task),
     Routine(Routine),
+    Income(Entry),
+    Expense(Entry),
+    IncomeCat(Category),
+    ExpenseCat(Category),
 }
 
 #[derive(Clone, Copy)]
@@ -127,7 +132,49 @@ impl State {
             return false;
         }
         d.settings.alerts_checked = Some(*self.now.peek());
-        self.write(d)
+        let before = self.data.peek().clone();
+        let now = *self.now.peek();
+        let ok = self.write(d.clone());
+        if ok {
+            self.budget_alerts(&before, &d, now.date);
+        }
+        ok
+    }
+
+    /// Tells the user when an expense category got closer to its monthly limit.
+    /// Spending is never blocked; this only informs. Works offline.
+    fn budget_alerts(self, before: &AppData, after: &AppData, today: Date) {
+        let old = finance::levels(before, today.year, today.month);
+        let new = finance::finance_rows_for_alerts(after, today.year, today.month);
+        let mut lines = Vec::new();
+        for r in new {
+            let was = old.get(&r.id).copied().unwrap_or(finance::Level::Ok);
+            if r.level > was {
+                let (title, word) = if r.level == finance::Level::Red {
+                    ("Budget limit reached", "reached its monthly limit")
+                } else {
+                    (
+                        "Budget nearly used",
+                        "is at 80% or more of its monthly limit",
+                    )
+                };
+                let body = format!(
+                    "{} {} ({} of {}).",
+                    r.name,
+                    word,
+                    finance::format_money(r.spent),
+                    finance::format_money(r.limit)
+                );
+                if after.settings.notify {
+                    let id = (r.id % 1_000_000) as i32 * 4 + r.level as i32 + 1_000_000;
+                    let _ = platform::show_notification(id, title, &body);
+                }
+                lines.push(body);
+            }
+        }
+        if !lines.is_empty() {
+            self.say(lines.join(" "));
+        }
     }
 
     /// Shows alerts that became due. `reopened` also lists them as missed.

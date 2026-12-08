@@ -1,6 +1,7 @@
 pub mod codec;
 pub mod crc32;
 pub mod date;
+pub mod finance;
 pub mod model;
 pub mod query;
 pub mod reminders;

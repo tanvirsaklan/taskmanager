@@ -211,9 +211,10 @@ pub fn show_notification(id: i32, title: &str, body: &str) -> Result<(), String>
 pub fn save_file(bytes: &[u8], name: &str) -> Result<String, String> {
     let same = with_env(|env, act| {
         let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        let mime = if name.ends_with(".pdf") { "application/pdf" } else { "application/zip" };
         for (k, v) in [
             ("_display_name", name),
-            ("mime_type", "application/zip"),
+            ("mime_type", mime),
             ("relative_path", "Download"),
         ] {
             let (k, v) = (string(env, k)?, string(env, v)?);

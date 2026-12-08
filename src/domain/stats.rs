@@ -198,10 +198,10 @@ pub fn routine_rows(
         .filter(|r| r.active)
         .filter_map(|r| {
             let one = AppData {
-                tasks: Vec::new(),
                 routines: vec![r.clone()],
                 settings: data.settings.clone(),
                 next_id: data.next_id,
+                ..AppData::default()
             };
             let t = routines_tally(&one, from, to, today);
             (t.total() > 0).then(|| (r.title.clone(), t, streak(r, today)))
